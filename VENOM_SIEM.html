@@ -1,0 +1,1023 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8"/>
+<meta name="viewport" content="width=device-width, initial-scale=1.0"/>
+<title>VENOM SIEM</title>
+<link href="https://fonts.googleapis.com/css2?family=Share+Tech+Mono&family=Rajdhani:wght@400;600;700&family=Orbitron:wght@700;900&display=swap" rel="stylesheet"/>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/Chart.js/4.4.1/chart.umd.min.js"></script>
+<style>
+  :root {
+    --bg: #070b0f;
+    --surface: #0d1117;
+    --surface2: #111820;
+    --border: #1e3040;
+    --accent: #00ff88;
+    --accent2: #ff3a3a;
+    --accent3: #ffa500;
+    --accent4: #3af0ff;
+    --text: #c8d8e8;
+    --muted: #4a6070;
+    --critical: #ff3a3a;
+    --high: #ff6b00;
+    --medium: #ffd700;
+    --low: #00c8ff;
+    --info: #00ff88;
+  }
+  * { margin:0; padding:0; box-sizing:border-box; }
+  body {
+    background: var(--bg);
+    color: var(--text);
+    font-family: 'Rajdhani', sans-serif;
+    font-size: 15px;
+    min-height: 100vh;
+    overflow-x: hidden;
+  }
+  /* SCANLINE OVERLAY */
+  body::before {
+    content:'';
+    position:fixed; top:0; left:0; width:100%; height:100%;
+    background: repeating-linear-gradient(0deg, transparent, transparent 2px, rgba(0,255,136,0.015) 2px, rgba(0,255,136,0.015) 4px);
+    pointer-events:none; z-index:9999;
+  }
+
+  /* TOP NAV */
+  .topbar {
+    display:flex; align-items:center; justify-content:space-between;
+    padding: 10px 24px;
+    background: var(--surface);
+    border-bottom: 1px solid var(--accent);
+    position: sticky; top: 0; z-index: 100;
+    box-shadow: 0 0 20px rgba(0,255,136,0.15);
+  }
+  .logo {
+    font-family: 'Orbitron', sans-serif;
+    font-size: 22px;
+    font-weight: 900;
+    letter-spacing: 6px;
+    color: var(--accent);
+    text-shadow: 0 0 20px var(--accent), 0 0 40px rgba(0,255,136,0.3);
+  }
+  .logo span { color: var(--accent2); }
+  .logo-sub { font-family:'Share Tech Mono'; font-size:9px; color:var(--muted); letter-spacing:3px; margin-top:1px; }
+  .topbar-right { display:flex; align-items:center; gap:20px; }
+  .status-dot { width:8px; height:8px; border-radius:50%; background:var(--accent); box-shadow:0 0 8px var(--accent); animation:pulse 1.5s infinite; }
+  @keyframes pulse { 0%,100%{opacity:1} 50%{opacity:0.4} }
+  .status-text { font-family:'Share Tech Mono'; font-size:11px; color:var(--accent); }
+  .clock { font-family:'Share Tech Mono'; font-size:12px; color:var(--muted); }
+
+  /* LAYOUT */
+  .main { display:grid; grid-template-columns:220px 1fr; min-height:calc(100vh - 52px); }
+
+  /* SIDEBAR */
+  .sidebar {
+    background: var(--surface);
+    border-right: 1px solid var(--border);
+    padding: 16px 0;
+  }
+  .sidebar-section { padding: 8px 16px; font-family:'Share Tech Mono'; font-size:9px; color:var(--muted); letter-spacing:3px; margin-top:8px; }
+  .nav-item {
+    display:flex; align-items:center; gap:10px;
+    padding: 10px 20px;
+    cursor:pointer; transition:all 0.2s;
+    border-left: 3px solid transparent;
+    font-weight:600; font-size:13px; letter-spacing:1px;
+    color: var(--muted);
+  }
+  .nav-item:hover, .nav-item.active {
+    background: rgba(0,255,136,0.05);
+    border-left-color: var(--accent);
+    color: var(--accent);
+  }
+  .nav-item .icon { font-size:15px; }
+  .nav-badge {
+    margin-left:auto; background:var(--accent2);
+    color:#fff; font-size:10px; padding:1px 6px; border-radius:10px;
+    font-family:'Share Tech Mono';
+  }
+
+  /* CONTENT */
+  .content { padding: 20px; overflow-y:auto; }
+
+  /* VIEWS */
+  .view { display:none; }
+  .view.active { display:block; }
+
+  /* PAGE HEADER */
+  .page-header { margin-bottom:20px; }
+  .page-title { font-family:'Orbitron'; font-size:16px; color:var(--accent4); letter-spacing:3px; }
+  .page-sub { font-family:'Share Tech Mono'; font-size:11px; color:var(--muted); margin-top:4px; }
+
+  /* STAT CARDS */
+  .stats-row { display:grid; grid-template-columns:repeat(4,1fr); gap:14px; margin-bottom:20px; }
+  .stat-card {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius:6px; padding:16px;
+    position:relative; overflow:hidden;
+  }
+  .stat-card::before {
+    content:''; position:absolute; top:0; left:0; right:0; height:2px;
+  }
+  .stat-card.critical::before { background:var(--critical); box-shadow:0 0 10px var(--critical); }
+  .stat-card.high::before { background:var(--high); box-shadow:0 0 10px var(--high); }
+  .stat-card.medium::before { background:var(--medium); box-shadow:0 0 10px var(--medium); }
+  .stat-card.info::before { background:var(--info); box-shadow:0 0 10px var(--info); }
+  .stat-label { font-family:'Share Tech Mono'; font-size:9px; color:var(--muted); letter-spacing:2px; }
+  .stat-value { font-family:'Orbitron'; font-size:28px; font-weight:700; margin:4px 0; }
+  .stat-card.critical .stat-value { color:var(--critical); text-shadow:0 0 10px rgba(255,58,58,0.5); }
+  .stat-card.high .stat-value { color:var(--high); text-shadow:0 0 10px rgba(255,107,0,0.5); }
+  .stat-card.medium .stat-value { color:var(--medium); text-shadow:0 0 10px rgba(255,215,0,0.5); }
+  .stat-card.info .stat-value { color:var(--info); text-shadow:0 0 10px rgba(0,255,136,0.5); }
+  .stat-delta { font-family:'Share Tech Mono'; font-size:10px; color:var(--muted); }
+
+  /* GRID PANELS */
+  .panel-grid { display:grid; grid-template-columns:1fr 1fr; gap:14px; margin-bottom:14px; }
+  .panel-grid.three { grid-template-columns:1fr 1fr 1fr; }
+  .panel {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius:6px; overflow:hidden;
+  }
+  .panel-head {
+    display:flex; align-items:center; justify-content:space-between;
+    padding: 10px 14px;
+    border-bottom: 1px solid var(--border);
+    background: rgba(0,255,136,0.03);
+  }
+  .panel-title { font-family:'Share Tech Mono'; font-size:11px; color:var(--accent4); letter-spacing:2px; }
+  .panel-body { padding:14px; }
+
+  /* ALERT TABLE */
+  .alert-table { width:100%; border-collapse:collapse; font-size:12px; }
+  .alert-table th {
+    font-family:'Share Tech Mono'; font-size:9px; color:var(--muted);
+    letter-spacing:2px; padding:6px 10px; text-align:left;
+    border-bottom:1px solid var(--border); white-space:nowrap;
+  }
+  .alert-table td { padding:7px 10px; border-bottom:1px solid rgba(30,48,64,0.5); }
+  .alert-table tr:hover td { background:rgba(0,255,136,0.03); }
+  .sev-badge {
+    display:inline-block; padding:1px 7px; border-radius:3px;
+    font-family:'Share Tech Mono'; font-size:9px; font-weight:700; letter-spacing:1px;
+  }
+  .sev-critical { background:rgba(255,58,58,0.2); color:var(--critical); border:1px solid var(--critical); }
+  .sev-high { background:rgba(255,107,0,0.2); color:var(--high); border:1px solid var(--high); }
+  .sev-medium { background:rgba(255,215,0,0.15); color:var(--medium); border:1px solid var(--medium); }
+  .sev-low { background:rgba(0,200,255,0.15); color:var(--low); border:1px solid var(--low); }
+  .ttp-tag {
+    background:rgba(58,240,255,0.1); color:var(--accent4);
+    border:1px solid rgba(58,240,255,0.3);
+    padding:1px 5px; border-radius:2px;
+    font-family:'Share Tech Mono'; font-size:9px;
+  }
+
+  /* LOG STREAM */
+  .log-stream {
+    font-family:'Share Tech Mono'; font-size:11px;
+    background:#050a0d; border-radius:4px;
+    padding:10px; height:180px; overflow-y:auto;
+    line-height:1.7;
+  }
+  .log-stream::-webkit-scrollbar { width:4px; }
+  .log-stream::-webkit-scrollbar-track { background:#050a0d; }
+  .log-stream::-webkit-scrollbar-thumb { background:var(--border); }
+  .log-line { display:flex; gap:8px; align-items:flex-start; }
+  .log-ts { color:var(--muted); white-space:nowrap; }
+  .log-src { color:var(--accent4); }
+  .log-msg { color:var(--text); }
+  .log-alert { color:var(--accent2); }
+  .log-ok { color:var(--accent); }
+  .log-warn { color:var(--accent3); }
+
+  /* CONTROL BAR */
+  .ctrl-bar {
+    display:flex; align-items:center; gap:12px;
+    margin-bottom:16px; flex-wrap:wrap;
+  }
+  .ctrl-bar select, .ctrl-bar input {
+    background:var(--surface2); border:1px solid var(--border);
+    color:var(--text); padding:6px 12px; border-radius:4px;
+    font-family:'Share Tech Mono'; font-size:11px;
+    outline:none;
+  }
+  .ctrl-bar select:focus, .ctrl-bar input:focus { border-color:var(--accent); }
+  .btn {
+    padding:6px 16px; border-radius:4px; border:1px solid var(--accent);
+    background:rgba(0,255,136,0.1); color:var(--accent);
+    font-family:'Share Tech Mono'; font-size:11px; cursor:pointer;
+    transition:all 0.2s; letter-spacing:1px;
+  }
+  .btn:hover { background:rgba(0,255,136,0.2); box-shadow:0 0 10px rgba(0,255,136,0.2); }
+  .btn.danger { border-color:var(--accent2); background:rgba(255,58,58,0.1); color:var(--accent2); }
+  .btn.danger:hover { background:rgba(255,58,58,0.2); }
+  .btn.primary { border-color:var(--accent4); background:rgba(58,240,255,0.1); color:var(--accent4); }
+
+  /* MITRE TABLE */
+  .mitre-grid { display:grid; grid-template-columns:repeat(auto-fill,minmax(160px,1fr)); gap:8px; }
+  .mitre-card {
+    background:rgba(58,240,255,0.05); border:1px solid rgba(58,240,255,0.2);
+    border-radius:4px; padding:10px;
+  }
+  .mitre-tactic { font-family:'Share Tech Mono'; font-size:8px; color:var(--muted); letter-spacing:2px; margin-bottom:4px; }
+  .mitre-id { font-family:'Share Tech Mono'; font-size:11px; color:var(--accent4); }
+  .mitre-name { font-size:12px; font-weight:600; color:var(--text); margin:3px 0; }
+  .mitre-count {
+    display:inline-block; background:var(--accent2);
+    color:#fff; font-size:9px; padding:1px 6px; border-radius:8px;
+    font-family:'Share Tech Mono';
+  }
+
+  /* RULES VIEW */
+  .rules-list { display:flex; flex-direction:column; gap:8px; }
+  .rule-card {
+    background:var(--surface2); border:1px solid var(--border);
+    border-radius:4px; padding:12px 14px;
+    display:flex; align-items:center; gap:14px;
+  }
+  .rule-toggle { position:relative; width:36px; height:20px; cursor:pointer; }
+  .rule-toggle input { opacity:0; width:0; height:0; }
+  .rule-slider {
+    position:absolute; top:0; left:0; right:0; bottom:0;
+    background:#1e3040; border-radius:20px; transition:0.3s;
+  }
+  .rule-slider::before {
+    content:''; position:absolute; width:14px; height:14px;
+    left:3px; bottom:3px; background:var(--muted);
+    border-radius:50%; transition:0.3s;
+  }
+  .rule-toggle input:checked + .rule-slider { background:rgba(0,255,136,0.3); }
+  .rule-toggle input:checked + .rule-slider::before { transform:translateX(16px); background:var(--accent); }
+  .rule-info { flex:1; }
+  .rule-name { font-weight:700; font-size:13px; color:var(--text); }
+  .rule-desc { font-size:11px; color:var(--muted); margin-top:2px; }
+  .rule-meta { display:flex; gap:8px; margin-top:4px; }
+
+  /* TIMELINE */
+  .timeline-bar {
+    display:flex; gap:2px; align-items:flex-end; height:60px; margin-top:8px;
+  }
+  .tl-col { flex:1; display:flex; flex-direction:column; align-items:center; gap:1px; }
+  .tl-bar {
+    width:100%; border-radius:2px 2px 0 0;
+    transition:height 0.3s;
+    cursor:pointer;
+  }
+  .tl-label { font-family:'Share Tech Mono'; font-size:8px; color:var(--muted); }
+
+  /* NOTIFICATION TOAST */
+  .toast-container { position:fixed; top:60px; right:16px; z-index:999; display:flex; flex-direction:column; gap:8px; }
+  .toast {
+    background:var(--surface); border:1px solid var(--accent2);
+    border-left:4px solid var(--accent2);
+    padding:10px 14px; border-radius:4px;
+    font-size:12px; font-family:'Share Tech Mono';
+    box-shadow:0 4px 20px rgba(0,0,0,0.5);
+    animation:slideIn 0.3s ease, fadeOut 0.3s ease 3.7s forwards;
+    max-width:280px;
+  }
+  .toast.medium { border-color:var(--medium); }
+  .toast.low { border-color:var(--low); }
+  .toast-title { color:var(--accent2); font-size:10px; letter-spacing:1px; }
+  .toast.medium .toast-title { color:var(--medium); }
+  .toast.low .toast-title { color:var(--low); }
+  .toast-msg { color:var(--text); margin-top:3px; font-size:11px; }
+  @keyframes slideIn { from{transform:translateX(100%);opacity:0} to{transform:translateX(0);opacity:1} }
+  @keyframes fadeOut { from{opacity:1} to{opacity:0;pointer-events:none} }
+
+  /* SCROLLBAR */
+  ::-webkit-scrollbar { width:4px; height:4px; }
+  ::-webkit-scrollbar-track { background:var(--surface); }
+  ::-webkit-scrollbar-thumb { background:var(--border); border-radius:2px; }
+
+  /* CANVAS */
+  canvas { max-height:220px; }
+
+  /* FULL ALERTS VIEW */
+  .full-table-wrap { overflow-x:auto; }
+  .full-table-wrap .alert-table td, .full-table-wrap .alert-table th { white-space:nowrap; }
+
+  /* INCIDENT DETAILS */
+  .incident-detail {
+    display:none;
+    position:fixed; top:0; right:0; width:420px; height:100vh;
+    background:var(--surface); border-left:1px solid var(--accent4);
+    z-index:200; padding:20px; overflow-y:auto;
+    box-shadow:-10px 0 40px rgba(0,0,0,0.5);
+    animation:slidePanel 0.25s ease;
+  }
+  @keyframes slidePanel { from{transform:translateX(100%)} to{transform:translateX(0)} }
+  .incident-detail.open { display:block; }
+  .idetail-close { float:right; cursor:pointer; color:var(--muted); font-size:18px; }
+  .idetail-close:hover { color:var(--accent2); }
+  .idetail-title { font-family:'Orbitron'; font-size:13px; color:var(--accent4); margin-top:10px; clear:both; }
+  .idetail-row { display:flex; justify-content:space-between; margin:10px 0; font-size:12px; border-bottom:1px solid var(--border); padding-bottom:8px; }
+  .idetail-row .label { color:var(--muted); font-family:'Share Tech Mono'; font-size:10px; }
+  .idetail-section { margin-top:14px; }
+  .idetail-section-title { font-family:'Share Tech Mono'; font-size:9px; color:var(--muted); letter-spacing:2px; margin-bottom:8px; }
+  .raw-log {
+    background:#050a0d; border-radius:4px; padding:10px;
+    font-family:'Share Tech Mono'; font-size:10px; color:var(--accent);
+    line-height:1.8; word-break:break-all;
+  }
+</style>
+</head>
+<body>
+
+<!-- TOP BAR -->
+<div class="topbar">
+  <div>
+    <div class="logo">V<span>E</span>NOM</div>
+    <div class="logo-sub">VIGILANT ENGINE FOR NETWORK & OPERATIONS MONITORING</div>
+  </div>
+  <div class="topbar-right">
+    <div style="display:flex;align-items:center;gap:6px">
+      <div class="status-dot"></div>
+      <span class="status-text">LIVE MONITORING</span>
+    </div>
+    <div class="clock" id="clock">--:--:--</div>
+    <div style="font-family:'Share Tech Mono';font-size:10px;color:var(--muted)">v1.0.0-ALPHA</div>
+  </div>
+</div>
+
+<div class="main">
+  <!-- SIDEBAR -->
+  <div class="sidebar">
+    <div class="sidebar-section">NAVIGATION</div>
+    <div class="nav-item active" onclick="showView('dashboard',this)">
+      <span class="icon">⬡</span> DASHBOARD
+    </div>
+    <div class="nav-item" onclick="showView('alerts',this)">
+      <span class="icon">⚠</span> ALERTS
+      <span class="nav-badge" id="alert-badge">0</span>
+    </div>
+    <div class="nav-item" onclick="showView('mitre',this)">
+      <span class="icon">◈</span> MITRE ATT&CK
+    </div>
+    <div class="nav-item" onclick="showView('rules',this)">
+      <span class="icon">⬢</span> DETECTION RULES
+    </div>
+    <div class="nav-item" onclick="showView('logs',this)">
+      <span class="icon">≡</span> LOG STREAM
+    </div>
+
+    <div class="sidebar-section" style="margin-top:24px">INGEST</div>
+    <div style="padding:10px 14px;">
+      <div class="btn primary" style="width:100%;text-align:center;margin-bottom:8px;" onclick="simulateIngest()">⟳ SIMULATE INGEST</div>
+      <div class="btn danger" style="width:100%;text-align:center;" onclick="clearAll()">✕ CLEAR ALL</div>
+    </div>
+
+    <div class="sidebar-section" style="margin-top:16px">SENSOR STATUS</div>
+    <div style="padding:4px 14px;">
+      <div id="sensors"></div>
+    </div>
+  </div>
+
+  <!-- CONTENT -->
+  <div class="content">
+
+    <!-- DASHBOARD VIEW -->
+    <div class="view active" id="view-dashboard">
+      <div class="page-header">
+        <div class="page-title">THREAT OVERVIEW</div>
+        <div class="page-sub">Real-time alert aggregation & threat intelligence dashboard</div>
+      </div>
+
+      <!-- STATS -->
+      <div class="stats-row">
+        <div class="stat-card critical">
+          <div class="stat-label">CRITICAL ALERTS</div>
+          <div class="stat-value" id="cnt-critical">0</div>
+          <div class="stat-delta" id="delta-critical">+0 last 5min</div>
+        </div>
+        <div class="stat-card high">
+          <div class="stat-label">HIGH SEVERITY</div>
+          <div class="stat-value" id="cnt-high">0</div>
+          <div class="stat-delta" id="delta-high">+0 last 5min</div>
+        </div>
+        <div class="stat-card medium">
+          <div class="stat-label">MEDIUM SEVERITY</div>
+          <div class="stat-value" id="cnt-medium">0</div>
+          <div class="stat-delta" id="delta-medium">+0 last 5min</div>
+        </div>
+        <div class="stat-card info">
+          <div class="stat-label">LOW / INFO</div>
+          <div class="stat-value" id="cnt-low">0</div>
+          <div class="stat-delta" id="delta-low">+0 last 5min</div>
+        </div>
+      </div>
+
+      <!-- CHARTS ROW -->
+      <div class="panel-grid">
+        <div class="panel">
+          <div class="panel-head">
+            <div class="panel-title">ALERT SEVERITY DISTRIBUTION</div>
+          </div>
+          <div class="panel-body" style="display:flex;justify-content:center;">
+            <canvas id="donutChart"></canvas>
+          </div>
+        </div>
+        <div class="panel">
+          <div class="panel-head">
+            <div class="panel-title">ALERTS OVER TIME (15-MIN BUCKETS)</div>
+          </div>
+          <div class="panel-body">
+            <canvas id="lineChart"></canvas>
+          </div>
+        </div>
+      </div>
+
+      <div class="panel-grid three">
+        <div class="panel">
+          <div class="panel-head"><div class="panel-title">TOP ATTACK TECHNIQUES</div></div>
+          <div class="panel-body">
+            <canvas id="barChart"></canvas>
+          </div>
+        </div>
+        <div class="panel">
+          <div class="panel-head"><div class="panel-title">SOURCE IP HEATMAP</div></div>
+          <div class="panel-body">
+            <canvas id="srcChart"></canvas>
+          </div>
+        </div>
+        <div class="panel">
+          <div class="panel-head"><div class="panel-title">ALERT CATEGORY SPLIT</div></div>
+          <div class="panel-body" style="display:flex;justify-content:center;">
+            <canvas id="catChart"></canvas>
+          </div>
+        </div>
+      </div>
+
+      <!-- RECENT ALERTS -->
+      <div class="panel">
+        <div class="panel-head">
+          <div class="panel-title">RECENT ALERTS</div>
+          <div style="font-family:'Share Tech Mono';font-size:9px;color:var(--muted)">CLICK ROW FOR DETAILS</div>
+        </div>
+        <div class="panel-body" style="padding:0;">
+          <table class="alert-table" id="recent-table">
+            <thead>
+              <tr>
+                <th>TIME</th><th>SEVERITY</th><th>RULE</th><th>SRC IP</th><th>DEST</th><th>MITRE TTP</th><th>CATEGORY</th>
+              </tr>
+            </thead>
+            <tbody id="recent-tbody"></tbody>
+          </table>
+        </div>
+      </div>
+    </div>
+
+    <!-- ALERTS VIEW -->
+    <div class="view" id="view-alerts">
+      <div class="page-header">
+        <div class="page-title">ALERT MANAGEMENT</div>
+        <div class="page-sub">All generated alerts with full context</div>
+      </div>
+      <div class="ctrl-bar">
+        <select id="filter-sev" onchange="renderAlerts()">
+          <option value="ALL">ALL SEVERITIES</option>
+          <option value="CRITICAL">CRITICAL</option>
+          <option value="HIGH">HIGH</option>
+          <option value="MEDIUM">MEDIUM</option>
+          <option value="LOW">LOW</option>
+        </select>
+        <select id="filter-cat" onchange="renderAlerts()">
+          <option value="ALL">ALL CATEGORIES</option>
+          <option value="Lateral Movement">Lateral Movement</option>
+          <option value="Credential Access">Credential Access</option>
+          <option value="Execution">Execution</option>
+          <option value="Discovery">Discovery</option>
+          <option value="Exfiltration">Exfiltration</option>
+          <option value="Defense Evasion">Defense Evasion</option>
+          <option value="Persistence">Persistence</option>
+          <option value="Command & Control">Command & Control</option>
+        </select>
+        <input type="text" id="filter-search" placeholder="Search..." oninput="renderAlerts()" style="width:160px;"/>
+        <div class="btn" onclick="simulateIngest()">⟳ INGEST LOGS</div>
+      </div>
+      <div class="full-table-wrap panel">
+        <table class="alert-table" id="all-table">
+          <thead>
+            <tr>
+              <th>#</th><th>TIME</th><th>SEVERITY</th><th>RULE NAME</th><th>SRC IP</th><th>DEST PORT</th><th>PROTO</th><th>MITRE ID</th><th>TACTIC</th><th>CATEGORY</th><th>STATUS</th>
+            </tr>
+          </thead>
+          <tbody id="all-tbody"></tbody>
+        </table>
+      </div>
+    </div>
+
+    <!-- MITRE VIEW -->
+    <div class="view" id="view-mitre">
+      <div class="page-header">
+        <div class="page-title">MITRE ATT&CK COVERAGE</div>
+        <div class="page-sub">Techniques observed in triggered alerts</div>
+      </div>
+      <div class="panel" style="margin-bottom:14px;">
+        <div class="panel-head"><div class="panel-title">TECHNIQUE HIT MAP</div></div>
+        <div class="panel-body">
+          <canvas id="mitreBar" style="max-height:180px;"></canvas>
+        </div>
+      </div>
+      <div class="mitre-grid" id="mitre-grid"></div>
+    </div>
+
+    <!-- RULES VIEW -->
+    <div class="view" id="view-rules">
+      <div class="page-header">
+        <div class="page-title">DETECTION RULES</div>
+        <div class="page-sub">Active SIGMA-style rules powering VENOM</div>
+      </div>
+      <div class="rules-list" id="rules-list"></div>
+    </div>
+
+    <!-- LOG STREAM VIEW -->
+    <div class="view" id="view-logs">
+      <div class="page-header">
+        <div class="page-title">RAW LOG STREAM</div>
+        <div class="page-sub">Ingested events before normalization</div>
+      </div>
+      <div class="ctrl-bar">
+        <div class="btn" onclick="simulateIngest()">⟳ INGEST NOW</div>
+        <div class="btn danger" onclick="document.getElementById('log-out').innerHTML=''">CLEAR STREAM</div>
+        <div id="pause-btn" class="btn primary" onclick="togglePause()">⏸ PAUSE</div>
+      </div>
+      <div class="panel">
+        <div class="panel-head"><div class="panel-title">LIVE SYSLOG / WINDOWS EVENT / NETFLOW STREAM</div></div>
+        <div class="panel-body" style="padding:0;">
+          <div class="log-stream" id="log-out" style="height:460px;"></div>
+        </div>
+      </div>
+    </div>
+
+  </div><!-- /content -->
+</div><!-- /main -->
+
+<!-- INCIDENT DETAIL PANEL -->
+<div class="incident-detail" id="incident-panel">
+  <span class="idetail-close" onclick="closeIncident()">✕</span>
+  <div class="idetail-title" id="ip-title">INCIDENT DETAIL</div>
+  <div id="ip-body"></div>
+</div>
+
+<!-- TOAST CONTAINER -->
+<div class="toast-container" id="toast-container"></div>
+
+<script>
+// ===== MITRE KNOWLEDGE BASE =====
+const MITRE = {
+  'T1110': { tactic:'Credential Access', name:'Brute Force', id:'T1110' },
+  'T1059': { tactic:'Execution', name:'Command & Scripting', id:'T1059' },
+  'T1021': { tactic:'Lateral Movement', name:'Remote Services', id:'T1021' },
+  'T1046': { tactic:'Discovery', name:'Network Scan', id:'T1046' },
+  'T1048': { tactic:'Exfiltration', name:'Exfil Over Alt Proto', id:'T1048' },
+  'T1055': { tactic:'Defense Evasion', name:'Process Injection', id:'T1055' },
+  'T1078': { tactic:'Initial Access', name:'Valid Accounts', id:'T1078' },
+  'T1003': { tactic:'Credential Access', name:'OS Credential Dumping', id:'T1003' },
+  'T1071': { tactic:'Command & Control', name:'App Layer Protocol', id:'T1071' },
+  'T1098': { tactic:'Persistence', name:'Account Manipulation', id:'T1098' },
+  'T1190': { tactic:'Initial Access', name:'Exploit Public-Facing App', id:'T1190' },
+  'T1562': { tactic:'Defense Evasion', name:'Impair Defenses', id:'T1562' },
+  'T1566': { tactic:'Initial Access', name:'Phishing', id:'T1566' },
+  'T1027': { tactic:'Defense Evasion', name:'Obfuscated Files', id:'T1027' },
+  'T1105': { tactic:'C2', name:'Ingress Tool Transfer', id:'T1105' },
+};
+
+// ===== DETECTION RULES =====
+const RULES = [
+  { id:'R001', name:'SSH Brute Force Detected', desc:'Multiple failed SSH auth attempts from single IP (>10/min)', ttp:'T1110', sev:'CRITICAL', cat:'Credential Access', enabled:true, proto:'TCP', port:22 },
+  { id:'R002', name:'RDP Lateral Movement', desc:'Unusual RDP connections between internal hosts', ttp:'T1021', sev:'HIGH', cat:'Lateral Movement', enabled:true, proto:'TCP', port:3389 },
+  { id:'R003', name:'Port Scan Activity', desc:'Single host scanning >100 ports in 60s', ttp:'T1046', sev:'MEDIUM', cat:'Discovery', enabled:true, proto:'TCP', port:'*' },
+  { id:'R004', name:'Powershell Encoded Cmd', desc:'Base64-encoded PowerShell execution detected in Windows Event Logs', ttp:'T1059', sev:'HIGH', cat:'Execution', enabled:true, proto:'WIN', port:'*' },
+  { id:'R005', name:'DNS Tunneling Suspicion', desc:'High-entropy DNS queries with unusually long subdomains', ttp:'T1071', sev:'HIGH', cat:'Command & Control', enabled:true, proto:'UDP', port:53 },
+  { id:'R006', name:'Data Exfiltration via FTP', desc:'Large outbound FTP transfers to non-whitelisted IPs', ttp:'T1048', sev:'CRITICAL', cat:'Exfiltration', enabled:true, proto:'TCP', port:21 },
+  { id:'R007', name:'LSASS Memory Dump', desc:'lsass.exe access via OpenProcess with PROCESS_ALL_ACCESS', ttp:'T1003', sev:'CRITICAL', cat:'Credential Access', enabled:true, proto:'WIN', port:'*' },
+  { id:'R008', name:'Process Injection (DLL)', desc:'Suspicious DLL injection via CreateRemoteThread', ttp:'T1055', sev:'HIGH', cat:'Defense Evasion', enabled:true, proto:'WIN', port:'*' },
+  { id:'R009', name:'New Admin Account Created', desc:'New privileged account created outside change window', ttp:'T1098', sev:'MEDIUM', cat:'Persistence', enabled:true, proto:'WIN', port:'*' },
+  { id:'R010', name:'SQLi Attempt Detected', desc:'Web WAF detected SQL injection patterns in request', ttp:'T1190', sev:'HIGH', cat:'Initial Access', enabled:true, proto:'TCP', port:443 },
+  { id:'R011', name:'AV/EDR Disabled Event', desc:'Windows Defender or EDR service stopped via CLI', ttp:'T1562', sev:'CRITICAL', cat:'Defense Evasion', enabled:true, proto:'WIN', port:'*' },
+  { id:'R012', name:'Phishing Email Link Click', desc:'User clicked known malicious URL from email gateway log', ttp:'T1566', sev:'MEDIUM', cat:'Initial Access', enabled:true, proto:'HTTP', port:80 },
+  { id:'R013', name:'Obfuscated Script Execution', desc:'Encoded/obfuscated script execution via WScript/CScript', ttp:'T1027', sev:'HIGH', cat:'Defense Evasion', enabled:true, proto:'WIN', port:'*' },
+  { id:'R014', name:'Wget/Curl Tool Download', desc:'Suspicious download tool usage on endpoint', ttp:'T1105', sev:'MEDIUM', cat:'Command & Control', enabled:true, proto:'TCP', port:443 },
+];
+
+// ===== STATE =====
+let alerts = [];
+let alertId = 1;
+let paused = false;
+let charts = {};
+let prevCounts = { CRITICAL:0, HIGH:0, MEDIUM:0, LOW:0 };
+
+const FAKE_IPS = ['192.168.1.105','10.0.0.44','172.16.3.22','203.0.113.88','198.51.100.7','192.168.50.3','10.10.10.5','185.220.101.32','198.51.100.99','45.33.32.156'];
+const FAKE_DESTS = ['WIN-DC01','SRV-DB02','WEB-01','192.168.1.1','10.0.0.1','MAIL-SRV','FILE-01','EXT-GW'];
+const STATUSES = ['NEW','INVESTIGATING','ACKNOWLEDGED'];
+
+function randFrom(arr){ return arr[Math.floor(Math.random()*arr.length)]; }
+function randInt(a,b){ return Math.floor(Math.random()*(b-a+1))+a; }
+
+function makeAlert(rule) {
+  const ts = new Date();
+  return {
+    id: alertId++,
+    ts: ts.toLocaleTimeString(),
+    tsObj: ts,
+    sev: rule.sev,
+    rule: rule.name,
+    ruleId: rule.id,
+    srcIp: randFrom(FAKE_IPS),
+    dest: randFrom(FAKE_DESTS),
+    port: rule.port === '*' ? randInt(1024,49151) : rule.port,
+    proto: rule.proto,
+    ttp: rule.ttp,
+    tactic: MITRE[rule.ttp]?.tactic || 'Unknown',
+    cat: rule.cat,
+    status: 'NEW',
+    rawLog: generateRawLog(rule),
+    desc: rule.desc,
+  };
+}
+
+function generateRawLog(rule) {
+  const ip = randFrom(FAKE_IPS);
+  const ts = new Date().toISOString();
+  const user = randFrom(['admin','root','svc_account','john.doe','backup_user']);
+  if(rule.proto==='WIN') return `${ts} EventID=${randFrom([4625,4688,4624,4720,7045])} ComputerName=CORP-WKS-${randInt(1,50)} AccountName=${user} ProcessName=${randFrom(['powershell.exe','cmd.exe','wscript.exe','lsass.exe'])} ${rule.name.toUpperCase()} TRIGGERED`;
+  return `${ts} PROTO=${rule.proto} SRC=${ip}:${randInt(1024,60000)} DST=10.0.0.${randInt(1,50)}:${rule.port===`*`?randInt(80,8080):rule.port} FLAGS=SYN LEN=${randInt(40,1500)} RULE=${rule.id} MATCH=TRUE`;
+}
+
+// ===== CHARTS SETUP =====
+function initCharts() {
+  const co = { color:'rgba(0,255,136,0.7)', borderColor:'rgba(0,255,136,1)' };
+  const chartDefaults = {
+    plugins:{ legend:{ labels:{ color:'#4a6070', font:{ family:'Share Tech Mono', size:10 } } } },
+    scales:{ x:{ ticks:{ color:'#4a6070', font:{family:'Share Tech Mono',size:9} }, grid:{ color:'rgba(30,48,64,0.5)' } }, y:{ ticks:{ color:'#4a6070', font:{family:'Share Tech Mono',size:9} }, grid:{ color:'rgba(30,48,64,0.5)' } } }
+  };
+
+  // DONUT
+  charts.donut = new Chart(document.getElementById('donutChart'), {
+    type:'doughnut',
+    data:{ labels:['CRITICAL','HIGH','MEDIUM','LOW'], datasets:[{ data:[0,0,0,0], backgroundColor:['rgba(255,58,58,0.8)','rgba(255,107,0,0.8)','rgba(255,215,0,0.8)','rgba(0,200,255,0.8)'], borderColor:['#ff3a3a','#ff6b00','#ffd700','#00c8ff'], borderWidth:1, hoverOffset:6 }] },
+    options:{ responsive:true, cutout:'65%', plugins:{ legend:{ position:'bottom', labels:{ color:'#4a6070', font:{family:'Share Tech Mono',size:9}, padding:10 } } } }
+  });
+
+  // LINE
+  charts.line = new Chart(document.getElementById('lineChart'), {
+    type:'line',
+    data:{ labels:[], datasets:[
+      { label:'CRITICAL', data:[], borderColor:'#ff3a3a', backgroundColor:'rgba(255,58,58,0.1)', tension:0.4, fill:true, pointRadius:3 },
+      { label:'HIGH', data:[], borderColor:'#ff6b00', backgroundColor:'rgba(255,107,0,0.1)', tension:0.4, fill:true, pointRadius:3 },
+      { label:'MEDIUM', data:[], borderColor:'#ffd700', backgroundColor:'rgba(255,215,0,0.1)', tension:0.4, fill:true, pointRadius:3 },
+    ]},
+    options:{ ...chartDefaults, responsive:true, animation:{ duration:300 } }
+  });
+
+  // BAR (techniques)
+  charts.bar = new Chart(document.getElementById('barChart'), {
+    type:'bar',
+    data:{ labels:[], datasets:[{ label:'Hits', data:[], backgroundColor:'rgba(58,240,255,0.5)', borderColor:'#3af0ff', borderWidth:1 }] },
+    options:{ ...chartDefaults, responsive:true, indexAxis:'y', plugins:{ legend:{display:false} } }
+  });
+
+  // SRC IP bar
+  charts.src = new Chart(document.getElementById('srcChart'), {
+    type:'bar',
+    data:{ labels:[], datasets:[{ label:'Alerts', data:[], backgroundColor:'rgba(255,165,0,0.6)', borderColor:'#ffa500', borderWidth:1 }] },
+    options:{ ...chartDefaults, responsive:true, plugins:{ legend:{display:false} }, indexAxis:'y' }
+  });
+
+  // CATEGORY PIE
+  charts.cat = new Chart(document.getElementById('catChart'), {
+    type:'pie',
+    data:{ labels:[], datasets:[{ data:[], backgroundColor:['rgba(0,255,136,0.7)','rgba(255,58,58,0.7)','rgba(58,240,255,0.7)','rgba(255,215,0,0.7)','rgba(255,107,0,0.7)','rgba(200,100,255,0.7)','rgba(100,255,200,0.7)','rgba(255,100,100,0.7)'], borderWidth:1 }] },
+    options:{ responsive:true, plugins:{ legend:{ position:'bottom', labels:{ color:'#4a6070', font:{family:'Share Tech Mono',size:9}, padding:6 } } } }
+  });
+
+  // MITRE bar
+  charts.mitre = new Chart(document.getElementById('mitreBar'), {
+    type:'bar',
+    data:{ labels:[], datasets:[{ label:'Alert Count', data:[], backgroundColor:'rgba(58,240,255,0.5)', borderColor:'#3af0ff', borderWidth:1 }] },
+    options:{ ...chartDefaults, responsive:true, plugins:{ legend:{display:false} } }
+  });
+}
+
+function updateCharts() {
+  const sev = {CRITICAL:0,HIGH:0,MEDIUM:0,LOW:0};
+  const ttpMap = {};
+  const srcMap = {};
+  const catMap = {};
+  alerts.forEach(a => {
+    sev[a.sev] = (sev[a.sev]||0)+1;
+    ttpMap[a.ttp] = (ttpMap[a.ttp]||0)+1;
+    srcMap[a.srcIp] = (srcMap[a.srcIp]||0)+1;
+    catMap[a.cat] = (catMap[a.cat]||0)+1;
+  });
+
+  // Donut
+  charts.donut.data.datasets[0].data = [sev.CRITICAL,sev.HIGH,sev.MEDIUM,sev.LOW];
+  charts.donut.update();
+
+  // Line — rolling 10 time labels
+  const t = new Date().toLocaleTimeString();
+  if(charts.line.data.labels.length > 10) { charts.line.data.labels.shift(); charts.line.data.datasets.forEach(d=>d.data.shift()); }
+  charts.line.data.labels.push(t);
+  charts.line.data.datasets[0].data.push(sev.CRITICAL);
+  charts.line.data.datasets[1].data.push(sev.HIGH);
+  charts.line.data.datasets[2].data.push(sev.MEDIUM);
+  charts.line.update();
+
+  // Technique bar
+  const ttpEntries = Object.entries(ttpMap).sort((a,b)=>b[1]-a[1]).slice(0,8);
+  charts.bar.data.labels = ttpEntries.map(e=>MITRE[e[0]]?.name||e[0]);
+  charts.bar.data.datasets[0].data = ttpEntries.map(e=>e[1]);
+  charts.bar.update();
+
+  // SRC IP bar
+  const srcEntries = Object.entries(srcMap).sort((a,b)=>b[1]-a[1]).slice(0,6);
+  charts.src.data.labels = srcEntries.map(e=>e[0]);
+  charts.src.data.datasets[0].data = srcEntries.map(e=>e[1]);
+  charts.src.update();
+
+  // Cat pie
+  const catEntries = Object.entries(catMap);
+  charts.cat.data.labels = catEntries.map(e=>e[0]);
+  charts.cat.data.datasets[0].data = catEntries.map(e=>e[1]);
+  charts.cat.update();
+
+  // MITRE bar
+  const ttpFull = Object.entries(ttpMap).sort((a,b)=>b[1]-a[1]);
+  charts.mitre.data.labels = ttpFull.map(e=>e[0]);
+  charts.mitre.data.datasets[0].data = ttpFull.map(e=>e[1]);
+  charts.mitre.update();
+
+  // Stats
+  document.getElementById('cnt-critical').textContent = sev.CRITICAL;
+  document.getElementById('cnt-high').textContent = sev.HIGH;
+  document.getElementById('cnt-medium').textContent = sev.MEDIUM;
+  document.getElementById('cnt-low').textContent = sev.LOW;
+  document.getElementById('alert-badge').textContent = alerts.length;
+}
+
+function updateRecentTable() {
+  const recent = [...alerts].reverse().slice(0,8);
+  document.getElementById('recent-tbody').innerHTML = recent.map(a=>`
+    <tr style="cursor:pointer" onclick="openIncident(${a.id})">
+      <td style="font-family:'Share Tech Mono';font-size:10px;color:var(--muted)">${a.ts}</td>
+      <td><span class="sev-badge sev-${a.sev.toLowerCase()}">${a.sev}</span></td>
+      <td style="color:var(--text)">${a.rule}</td>
+      <td style="font-family:'Share Tech Mono';font-size:10px;color:var(--accent4)">${a.srcIp}</td>
+      <td style="font-size:11px">${a.dest}</td>
+      <td><span class="ttp-tag">${a.ttp}</span></td>
+      <td style="font-size:11px;color:var(--muted)">${a.cat}</td>
+    </tr>
+  `).join('');
+}
+
+function renderAlerts() {
+  const sev = document.getElementById('filter-sev').value;
+  const cat = document.getElementById('filter-cat').value;
+  const q = document.getElementById('filter-search').value.toLowerCase();
+  const filtered = [...alerts].reverse().filter(a=>{
+    if(sev!=='ALL' && a.sev!==sev) return false;
+    if(cat!=='ALL' && a.cat!==cat) return false;
+    if(q && !JSON.stringify(a).toLowerCase().includes(q)) return false;
+    return true;
+  });
+  document.getElementById('all-tbody').innerHTML = filtered.map((a,i)=>`
+    <tr style="cursor:pointer" onclick="openIncident(${a.id})">
+      <td style="font-family:'Share Tech Mono';font-size:10px;color:var(--muted)">${filtered.length-i}</td>
+      <td style="font-family:'Share Tech Mono';font-size:10px;color:var(--muted)">${a.ts}</td>
+      <td><span class="sev-badge sev-${a.sev.toLowerCase()}">${a.sev}</span></td>
+      <td style="color:var(--text)">${a.rule}</td>
+      <td style="font-family:'Share Tech Mono';font-size:11px;color:var(--accent4)">${a.srcIp}</td>
+      <td style="font-family:'Share Tech Mono';font-size:11px">${a.port}</td>
+      <td style="font-size:11px;color:var(--muted)">${a.proto}</td>
+      <td><span class="ttp-tag">${a.ttp}</span></td>
+      <td style="font-size:11px">${a.tactic}</td>
+      <td style="font-size:11px;color:var(--muted)">${a.cat}</td>
+      <td><span style="font-family:'Share Tech Mono';font-size:9px;color:var(--muted)">${a.status}</span></td>
+    </tr>
+  `).join('');
+}
+
+function renderMitre() {
+  const ttpMap = {};
+  alerts.forEach(a=>{ ttpMap[a.ttp]=(ttpMap[a.ttp]||0)+1; });
+  const grid = document.getElementById('mitre-grid');
+  grid.innerHTML = Object.entries(ttpMap).sort((a,b)=>b[1]-a[1]).map(([id,cnt])=>{
+    const m = MITRE[id]||{tactic:'Unknown',name:id,id};
+    return `<div class="mitre-card">
+      <div class="mitre-tactic">${m.tactic.toUpperCase()}</div>
+      <div class="mitre-id">${m.id}</div>
+      <div class="mitre-name">${m.name}</div>
+      <span class="mitre-count">${cnt} hits</span>
+    </div>`;
+  }).join('');
+}
+
+function renderRules() {
+  document.getElementById('rules-list').innerHTML = RULES.map(r=>`
+    <div class="rule-card">
+      <label class="rule-toggle">
+        <input type="checkbox" ${r.enabled?'checked':''} onchange="RULES.find(x=>x.id==='${r.id}').enabled=this.checked">
+        <span class="rule-slider"></span>
+      </label>
+      <div class="rule-info">
+        <div class="rule-name">${r.id} — ${r.name}</div>
+        <div class="rule-desc">${r.desc}</div>
+        <div class="rule-meta">
+          <span class="sev-badge sev-${r.sev.toLowerCase()}">${r.sev}</span>
+          <span class="ttp-tag">${r.ttp}</span>
+          <span style="font-family:'Share Tech Mono';font-size:9px;color:var(--muted)">${r.cat}</span>
+          <span style="font-family:'Share Tech Mono';font-size:9px;color:var(--muted)">PROTO:${r.proto} PORT:${r.port}</span>
+        </div>
+      </div>
+    </div>
+  `).join('');
+}
+
+// ===== INGEST =====
+function simulateIngest() {
+  const active = RULES.filter(r=>r.enabled);
+  const n = randInt(2,5);
+  for(let i=0;i<n;i++){
+    const rule = randFrom(active);
+    const alert = makeAlert(rule);
+    alerts.push(alert);
+    addLogLine(alert);
+    if(i===0) showToast(alert);
+  }
+  updateCharts();
+  updateRecentTable();
+  renderAlerts();
+  renderMitre();
+  updateDeltas();
+}
+
+function addLogLine(alert) {
+  if(paused) return;
+  const out = document.getElementById('log-out');
+  const cls = alert.sev==='CRITICAL'||alert.sev==='HIGH' ? 'log-alert' : (alert.sev==='MEDIUM'?'log-warn':'log-ok');
+  const line = document.createElement('div');
+  line.className='log-line';
+  line.innerHTML=`<span class="log-ts">[${alert.ts}]</span> <span class="log-src">${alert.srcIp}</span> <span class="${cls}">[${alert.sev}] ${alert.rule}</span> <span class="log-msg">TTP:${alert.ttp} DEST:${alert.dest}</span>`;
+  out.appendChild(line);
+  out.scrollTop = out.scrollHeight;
+}
+
+function showToast(alert) {
+  const cls = alert.sev==='CRITICAL'||alert.sev==='HIGH' ? '' : (alert.sev==='MEDIUM'?'medium':'low');
+  const toast = document.createElement('div');
+  toast.className=`toast ${cls}`;
+  toast.innerHTML=`<div class="toast-title">⚠ ${alert.sev} ALERT</div><div class="toast-msg">${alert.rule}<br><span style="color:var(--muted);font-size:10px">${alert.ttp} · ${alert.srcIp}</span></div>`;
+  document.getElementById('toast-container').appendChild(toast);
+  setTimeout(()=>toast.remove(), 4200);
+}
+
+function updateDeltas() {
+  const sev={CRITICAL:0,HIGH:0,MEDIUM:0,LOW:0};
+  alerts.forEach(a=>sev[a.sev]=(sev[a.sev]||0)+1);
+  ['CRITICAL','HIGH','MEDIUM','LOW'].forEach(s=>{
+    const delta = sev[s]-prevCounts[s];
+    document.getElementById(`delta-${s.toLowerCase()}`).textContent = `+${delta} last 5min`;
+    prevCounts[s]=sev[s];
+  });
+}
+
+// ===== INCIDENT PANEL =====
+function openIncident(id) {
+  const a = alerts.find(x=>x.id===id);
+  if(!a) return;
+  const m = MITRE[a.ttp]||{tactic:'Unknown',name:a.ttp,id:a.ttp};
+  document.getElementById('ip-title').textContent = `ALERT #${a.id} — ${a.rule}`;
+  document.getElementById('ip-body').innerHTML = `
+    <div class="idetail-section">
+      <div class="idetail-section-title">INCIDENT METADATA</div>
+      <div class="idetail-row"><span class="label">SEVERITY</span><span class="sev-badge sev-${a.sev.toLowerCase()}">${a.sev}</span></div>
+      <div class="idetail-row"><span class="label">TIMESTAMP</span><span>${a.ts}</span></div>
+      <div class="idetail-row"><span class="label">SOURCE IP</span><span style="color:var(--accent4);font-family:'Share Tech Mono'">${a.srcIp}</span></div>
+      <div class="idetail-row"><span class="label">DESTINATION</span><span>${a.dest}</span></div>
+      <div class="idetail-row"><span class="label">PORT / PROTO</span><span style="font-family:'Share Tech Mono'">${a.port} / ${a.proto}</span></div>
+      <div class="idetail-row"><span class="label">CATEGORY</span><span>${a.cat}</span></div>
+      <div class="idetail-row"><span class="label">STATUS</span>
+        <select style="background:var(--surface2);border:1px solid var(--border);color:var(--text);font-family:'Share Tech Mono';font-size:10px;padding:2px 6px;border-radius:3px;" onchange="alerts.find(x=>x.id===${a.id}).status=this.value">
+          ${STATUSES.map(s=>`<option ${a.status===s?'selected':''}>${s}</option>`).join('')}
+        </select>
+      </div>
+    </div>
+    <div class="idetail-section">
+      <div class="idetail-section-title">MITRE ATT&CK</div>
+      <div class="mitre-card" style="margin-bottom:8px">
+        <div class="mitre-tactic">${m.tactic.toUpperCase()}</div>
+        <div class="mitre-id">${m.id}</div>
+        <div class="mitre-name">${m.name}</div>
+      </div>
+    </div>
+    <div class="idetail-section">
+      <div class="idetail-section-title">RULE DESCRIPTION</div>
+      <div style="font-size:12px;color:var(--text);line-height:1.6">${a.desc}</div>
+    </div>
+    <div class="idetail-section">
+      <div class="idetail-section-title">RAW LOG</div>
+      <div class="raw-log">${a.rawLog}</div>
+    </div>
+    <div class="idetail-section">
+      <div class="idetail-section-title">RECOMMENDED ACTIONS</div>
+      <div style="font-size:12px;color:var(--text);line-height:2">
+        ${getActions(a).map(x=>`► ${x}`).join('<br>')}
+      </div>
+    </div>
+  `;
+  document.getElementById('incident-panel').classList.add('open');
+}
+
+function getActions(a) {
+  const map = {
+    'T1110':['Block source IP at firewall','Reset affected account passwords','Enable account lockout policy','Review auth logs for success after brute'],
+    'T1021':['Isolate source host','Check for RDP enabled on non-server endpoints','Review Active Directory for compromise','Verify VPN logs'],
+    'T1046':['Block scanning IP','Enable IDS signatures for reconn','Check if host is compromised C2 node','Review DHCP leases'],
+    'T1059':['Kill suspicious process','Capture memory dump for forensics','Check PowerShell ScriptBlock logs','Verify AppLocker/WDAC policy'],
+    'T1071':['Block DNS to external resolvers','Inspect DNS query logs for exfil pattern','Deploy RPZ (Response Policy Zone)'],
+    'T1048':['Block outbound FTP','Review DLP alerts','Identify data accessed before transfer'],
+    'T1003':['Isolate endpoint immediately','Run AV/EDR full scan','Rotate all credentials on host','Check for persistence mechanisms'],
+    'T1055':['Kill injected process','Collect memory forensics','Check parent-child process trees'],
+    'T1098':['Disable new account','Review AD changes log','Alert SOC manager'],
+    'T1190':['Patch vulnerable service','Review WAF logs','Check for webshells','Scan for lateral movement from web server'],
+    'T1562':['Re-enable AV/EDR immediately','Isolate host','Assume breach — escalate to IR team'],
+    'T1566':['Block sender domain','Reset user credentials','Scan endpoint for dropped files'],
+    'T1027':['Decode and analyze script content','Block script interpreter if not needed','Submit sample to sandbox'],
+    'T1105':['Block outbound download tools','Scan downloaded files in sandbox','Check for persistence'],
+  };
+  return map[a.ttp] || ['Investigate and escalate','Preserve evidence','Notify SOC lead'];
+}
+
+function closeIncident() {
+  document.getElementById('incident-panel').classList.remove('open');
+}
+
+// ===== SENSORS =====
+const SENSOR_NAMES=['WIN-DC01','FW-EDGE','IDS-MAIN','WEB-PROXY','FILE-SRV'];
+function renderSensors() {
+  document.getElementById('sensors').innerHTML = SENSOR_NAMES.map(s=>`
+    <div style="display:flex;justify-content:space-between;align-items:center;padding:5px 0;border-bottom:1px solid var(--border)">
+      <span style="font-family:'Share Tech Mono';font-size:9px;color:var(--text)">${s}</span>
+      <span style="display:flex;align-items:center;gap:4px">
+        <span style="width:5px;height:5px;border-radius:50%;background:var(--accent);box-shadow:0 0 5px var(--accent);display:inline-block"></span>
+        <span style="font-family:'Share Tech Mono';font-size:8px;color:var(--muted)">LIVE</span>
+      </span>
+    </div>
+  `).join('');
+}
+
+// ===== NAV =====
+function showView(name, el) {
+  document.querySelectorAll('.view').forEach(v=>v.classList.remove('active'));
+  document.querySelectorAll('.nav-item').forEach(n=>n.classList.remove('active'));
+  document.getElementById('view-'+name).classList.add('active');
+  el.classList.add('active');
+  if(name==='mitre') renderMitre();
+  if(name==='alerts') renderAlerts();
+  if(name==='rules') renderRules();
+}
+
+function togglePause() {
+  paused = !paused;
+  document.getElementById('pause-btn').textContent = paused ? '▶ RESUME' : '⏸ PAUSE';
+}
+
+function clearAll() {
+  alerts = [];
+  alertId = 1;
+  prevCounts = {CRITICAL:0,HIGH:0,MEDIUM:0,LOW:0};
+  document.getElementById('log-out').innerHTML='';
+  document.getElementById('recent-tbody').innerHTML='';
+  document.getElementById('all-tbody').innerHTML='';
+  document.getElementById('mitre-grid').innerHTML='';
+  updateCharts();
+  updateDeltas();
+}
+
+// ===== CLOCK =====
+function tickClock() {
+  document.getElementById('clock').textContent = new Date().toLocaleTimeString();
+}
+setInterval(tickClock,1000);
+tickClock();
+
+// ===== AUTO INGEST =====
+function autoIngest() {
+  if(Math.random() < 0.6) simulateIngest();
+}
+
+// ===== BOOT =====
+window.onload = () => {
+  initCharts();
+  renderRules();
+  renderSensors();
+  // Seed with initial alerts
+  for(let i=0;i<12;i++) simulateIngest();
+  // Auto-ingest every 8 seconds
+  setInterval(autoIngest, 8000);
+};
+</script>
+</body>
+</html>
